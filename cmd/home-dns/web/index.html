@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>家庭内网域名与 DNS 守护</title>
+  <link rel="stylesheet" href="/api/v1/rpkg-sdk/theme.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="/api/v1/rpkg-sdk/bridge.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="stack">
+    <section class="card">
+      <div class="card-head wrap-head">
+        <div>
+          <h1>家庭内网域名与 DNS 守护</h1>
+          <p class="muted" id="listen-subtitle">正在读取服务状态…</p>
+        </div>
+        <span id="status-badge" class="badge muted">读取中</span>
+      </div>
+
+      <form id="test-form" class="test-bar" novalidate>
+        <input id="test-domain" type="text" value="router.home" placeholder="输入域名测试，如 router.home" aria-label="测试域名" autocomplete="off" spellcheck="false">
+        <select id="test-qtype" class="test-select" aria-label="记录类型">
+          <option value="A">IPv4 (A)</option>
+          <option value="AAAA">IPv6 (AAAA)</option>
+          <option value="HTTPS">HTTPS</option>
+        </select>
+        <button id="test-btn" class="btn primary" type="submit">立即测试</button>
+      </form>
+      <div id="test-result" class="test-result hidden" role="status" aria-live="polite"></div>
+
+      <div class="metrics top-gap">
+        <div class="metric">
+          <small>总解析</small>
+          <strong id="m-total">0</strong>
+        </div>
+        <div class="metric">
+          <small>本地命中</small>
+          <strong id="m-local">0</strong>
+        </div>
+        <div class="metric">
+          <small>家庭守护拦截</small>
+          <strong id="m-blocked">0</strong>
+        </div>
+        <div class="metric">
+          <small>平均延迟</small>
+          <strong id="m-latency">0 ms</strong>
+        </div>
+      </div>
+
+      <p class="hint blue top-gap">提示：可在 ZTEPlus 插件配置中选择将本服务应用到「全屋」或「仅儿童设备」；出现异常时会自动回落到路由器默认 DNS，不影响上网。</p>
+      <div id="global-toast" class="hint hidden top-gap" role="alert"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head wrap-head">
+        <div>
+          <h2>内网自定义域名</h2>
+          <p class="muted">为路由器、NAS、打印机等设备设置好记的域名，支持通配符（如 *.nas.home）。</p>
+        </div>
+        <button id="toggle-host-form-btn" class="btn primary" type="button">+ 添加域名</button>
+      </div>
+
+      <form id="host-form" class="inset form-panel hidden" novalidate>
+        <input id="host-id" type="hidden" value="">
+        <div class="form-grid">
+          <label>
+            域名
+            <input id="host-domain" type="text" placeholder="如 nas.home 或 *.nas.home" autocomplete="off" spellcheck="false" required>
+          </label>
+          <label>
+            IPv4 地址
+            <input id="host-ipv4" type="text" placeholder="如 192.168.5.10" autocomplete="off" spellcheck="false">
+          </label>
+          <label>
+            IPv6 地址（可选）
+            <input id="host-ipv6" type="text" placeholder="如 fd00::10" autocomplete="off" spellcheck="false">
+          </label>
+          <label>
+            备注（可选）
+            <input id="host-note" type="text" placeholder="如 家庭相册 / 书房 NAS" autocomplete="off">
+          </label>
+        </div>
+        <div class="row wrap between top-gap-sm">
+          <label class="row checkbox-label">
+            <input id="host-enabled" class="toggle" type="checkbox" checked>
+            <span>立即启用此域名</span>
+          </label>
+          <div class="row wrap">
+            <button id="host-cancel-btn" class="btn" type="button">取消</button>
+            <button id="host-save-btn" class="btn primary" type="submit">保存域名</button>
+          </div>
+        </div>
+        <p id="host-error" class="hint red hidden top-gap-sm"></p>
+      </form>
+
+      <div id="hosts-list" class="host-list top-gap-sm"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head wrap-head">
+        <div>
+          <h2>家庭守护过滤</h2>
+          <p class="muted">默认关闭，按需开启娱乐或青少年安全过滤；临时查资料可随时暂停 30 分钟。</p>
+        </div>
+        <div class="row wrap">
+          <span id="guard-badge" class="badge muted">未开启</span>
+          <button id="guard-pause-btn" class="btn hidden" type="button">暂停 30 分钟</button>
+        </div>
+      </div>
+
+      <form id="guard-form" class="stack-sm" novalidate>
+        <div class="inset between row wrap">
+          <label class="row checkbox-label">
+            <input id="guard-enabled" class="toggle" type="checkbox">
+            <span>开启家庭守护过滤</span>
+          </label>
+          <label class="inline-select">
+            <span>拦截方式</span>
+            <select id="guard-mode">
+              <option value="zero_ip">返回空地址（推荐）</option>
+              <option value="nxdomain">返回域名不存在</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="preset-grid" class="preset-grid"></div>
+
+        <div class="two-col">
+          <label>
+            自定义拦截后缀（每行一个）
+            <textarea id="guard-custom" placeholder="例如：&#10;game.example.com&#10;video.example.cn" spellcheck="false"></textarea>
+          </label>
+          <label>
+            放行白名单（每行一个，优先于拦截规则）
+            <textarea id="guard-allow" placeholder="例如：&#10;study.example.com&#10;edu.example.cn" spellcheck="false"></textarea>
+          </label>
+        </div>
+
+        <div class="row wrap between">
+          <span class="muted">暂停状态仅保存在内存中，重启后自动恢复原本的守护开关。</span>
+          <button id="guard-save-btn" class="btn primary" type="submit">保存守护设置</button>
+        </div>
+        <p id="guard-error" class="hint red hidden"></p>
+      </form>
+    </section>
+
+    <details class="card accordion" id="upstream-section">
+      <summary class="accordion-summary">
+        <div>
+          <h2>按后缀指定上游 &amp; 默认上游</h2>
+          <p class="muted" id="upstream-summary">正在加载上游配置…</p>
+        </div>
+        <span id="upstream-count-badge" class="badge muted">0 条规则</span>
+      </summary>
+
+      <div class="accordion-body stack-sm">
+        <div class="inset stack-sm">
+          <h3>按域名后缀指定上游</h3>
+          <p class="muted">可将办公内网或异地组网后缀交由指定 DNS 解析，例如 corp.local → 10.10.0.53:53。</p>
+          <form id="forward-form" class="forward-grid" novalidate>
+            <input id="fwd-suffix" type="text" placeholder="域名后缀，如 corp.local" autocomplete="off" spellcheck="false">
+            <input id="fwd-upstream" type="text" placeholder="DNS 地址，如 10.10.0.53:53" autocomplete="off" spellcheck="false">
+            <input id="fwd-note" type="text" placeholder="备注（可选）" autocomplete="off">
+            <button id="fwd-add-btn" class="btn primary" type="submit">添加</button>
+          </form>
+          <p id="fwd-error" class="hint red hidden"></p>
+          <div id="forwards-list" class="forward-list"></div>
+        </div>
+
+        <form id="upstream-form" class="inset stack-sm" novalidate>
+          <h3>默认上游 DNS</h3>
+          <p class="muted">未命中本地域名与条件转发时使用，每行填写一个地址（IP 或 IP:端口），系统会自动阻止会造成死循环的本机地址。</p>
+          <textarea id="upstreams-text" placeholder="223.5.5.5:53&#10;119.29.29.29:53" spellcheck="false"></textarea>
+          <div class="row wrap between">
+            <span class="muted">建议保留 2 个可靠的公共 DNS，主用异常时自动切换备用。</span>
+            <button id="upstream-save-btn" class="btn primary" type="submit">保存上游 DNS</button>
+          </div>
+          <p id="upstream-error" class="hint red hidden"></p>
+        </form>
+      </div>
+    </details>
+
+    <section class="card">
+      <div class="card-head wrap-head">
+        <div>
+          <h2>最近解析记录</h2>
+          <p class="muted">仅在内存中保留最近 100 条解析事件，不写入路由器闪存。</p>
+        </div>
+        <div class="row wrap">
+          <button id="refresh-btn" class="btn" type="button">刷新</button>
+          <button id="clear-queries-btn" class="btn ghost" type="button">清空记录</button>
+        </div>
+      </div>
+      <div id="queries-wrap"></div>
+    </section>
+  </main>
+</body>
+</html>

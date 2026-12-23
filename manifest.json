@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "id": "home-dns",
+  "name": "家庭内网域名与 DNS 守护",
+  "version": "1.0.0",
+  "revision": 1,
+  "description": "给路由器、NAS 与智能家居分配好记的内网域名，支持通配符子域名、按后缀分流内网 DNS 与一键家庭守护过滤，异常自动回落不中断网络。",
+  "author": "ZTEPlus Official",
+  "arch": "arm64",
+  "kind": "service",
+  "entry": "bin/run.sh",
+  "restart": "on_failure",
+  "memory_mb": 24,
+  "cpu_affinity": "auto",
+  "privileged": false,
+  "network": {
+    "dns_port": 1056
+  },
+  "web_ui": {
+    "port": 9118,
+    "path": "/",
+    "mount": "menu",
+    "title": "内网域名"
+  },
+  "actions": [
+    {
+      "id": "status",
+      "label": "查看解析状态",
+      "command": "scripts/status.sh",
+      "timeout_s": 10
+    }
+  ],
+  "mcp": {
+    "expose_status": true
+  }
+}

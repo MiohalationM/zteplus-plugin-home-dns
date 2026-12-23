@@ -1,0 +1,279 @@
+.hidden {
+  display: none !important;
+}
+
+.wrap-head {
+  flex-wrap: wrap;
+}
+
+.top-gap {
+  margin-top: 14px;
+}
+
+.top-gap-sm {
+  margin-top: 10px;
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.test-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.test-select {
+  min-width: 0;
+}
+
+.test-result {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.test-result-detail {
+  color: var(--soft);
+  word-break: break-word;
+}
+
+.test-result-ip {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.form-panel {
+  margin-top: 4px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.checkbox-label {
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.inline-select {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-select select {
+  width: auto;
+  min-width: 170px;
+}
+
+.host-list,
+.forward-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.host-item,
+.forward-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+}
+
+.host-item.is-disabled {
+  opacity: 0.66;
+}
+
+.host-main,
+.forward-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.host-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.host-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.host-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.preset-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.preset-item input[type="checkbox"] {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+.preset-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.preset-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.preset-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.accordion-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.accordion-summary::after {
+  content: "展开";
+  font-size: 12px;
+  color: var(--primary-text);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.accordion[open] > .accordion-summary::after {
+  content: "收起";
+}
+
+.accordion-body {
+  margin-top: 14px;
+}
+
+.forward-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.table td.domain-cell {
+  font-weight: 550;
+  word-break: break-all;
+}
+
+.table td.detail-cell {
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .test-bar {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
+
+  .test-bar button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .form-grid,
+  .two-col,
+  .forward-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .host-item,
+  .forward-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .host-actions {
+    justify-content: flex-end;
+  }
+
+  .inline-select {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .inline-select select {
+    min-width: 150px;
+  }
+
+  .accordion-summary {
+    flex-wrap: wrap;
+  }
+}
