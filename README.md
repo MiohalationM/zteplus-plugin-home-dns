@@ -23,16 +23,24 @@
 
 ## 打包与离线校验
 
+提供两种变体包（共享同一 `id` 与 `version`/`revision`）：
+
+- **独立版 `home-dns-1.1.0-arm64.rpkg`**：内含 `bin/home-dns.xz`，兼容 ZTEPlus `v2.0.x` 与 `v2.1+`；若宿主已安装 `zteplus-box` 运行时（或使用精简内置宿主），启动脚本会自动优先复用共享代码页降低内存占用。
+- **精简壳版 `home-dns-1.1.0-arm64-shared.rpkg`**：仅数 KiB、不含二进制载荷，要求 ZTEPlus `v2.1.0+` 并依赖 `zteplus-box`（`MiohalationM/zteplus-plugin-box >= 2.1.0`）。
+
 ```bash
-# 运行离线单测、双次确定性打包以及 Go/Python 双端校验（独立克隆时传入 ZTEPLUS_ROOT）
+# 运行离线单测、薄壳保护测试、双变体双次确定性打包以及 Go/Python 双端校验
 ZTEPLUS_ROOT=/path/to/zteplus bash verify.sh
 
-# 打包到指定路径（可选环境变量 RPKG_KEY / RPKG_PUB 启用 Ed25519 签名）
-ZTEPLUS_ROOT=/path/to/zteplus bash pack.sh /tmp/home-dns-arm64.rpkg
+# 打包独立版 / 精简壳版 / 双变体（可选环境变量 RPKG_KEY / RPKG_PUB 启用 Ed25519 签名）
+ZTEPLUS_ROOT=/path/to/zteplus bash pack.sh /tmp/home-dns-1.1.0-arm64.rpkg
+ZTEPLUS_ROOT=/path/to/zteplus bash pack.sh --shared /tmp/home-dns-1.1.0-arm64-shared.rpkg
+ZTEPLUS_ROOT=/path/to/zteplus bash pack.sh --all /tmp/out
 ```
 
 ## 目录与持久化
 
-- `bin/run.sh`：首次启动或升级后将 `bin/home-dns.xz` 解压到内存盘 `${RPKG_RUNTIME_DIR}`，再以 `exec` 启动 HTTP（`127.0.0.1:9118`）与 DNS（`127.0.0.1:1056`）服务。
-- `scripts/status.sh`：快捷操作「查看解析状态」，直接调用内置 `--status` 参数输出中文运行摘要。
+- `applet/`：导出 `func Main()` 的纯标准库多合一（`zteplus-box` / `zteplus-compact`）applet 包；`cmd/home-dns/main.go` 为薄入口。
+- `bin/run.sh`：按 `RPKG_DEP_BIN` → `RPKG_BUILTIN_BOX` → `RPKG_SHARED_BOX` → `bin/home-dns.xz` 顺序启动，监听 HTTP（`127.0.0.1:${RPKG_ADMIN_PORT:-9118}`）与 DNS（`127.0.0.1:${RPKG_PLUGIN_DNS_PORT:-1056}`）；检测到 `RPKG_HOST_API` / `RPKG_HOST_TOKEN` 时自动非阻塞上报摘要（旧版宿主自动跳过）。
+- `scripts/status.sh`：快捷操作「查看解析状态」，支持共享运行时与动态 `RPKG_ADMIN_PORT`。
 - `${RPKG_DATA_DIR}/config.json`：仅在修改域名、守护规则或上游 DNS 时以 `0600` 原子写入，并严格检查 `/Plugin ≥ 2.5 MiB` 安全空间余量。

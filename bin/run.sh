@@ -8,6 +8,8 @@ DATA_DIR="${RPKG_DATA_DIR:-$PKG_DIR/data}"
 RUN_DIR="${RPKG_RUNTIME_DIR:-/tmp/zteplus-home-dns}"
 LAN_IP="${RPKG_LAN_IP:-192.168.5.1}"
 HOST_DNS_PORT="${RPKG_DNS_PORT:-1054}"
+HTTP_ADDR="127.0.0.1:${RPKG_ADMIN_PORT:-9118}"
+DNS_ADDR="127.0.0.1:${RPKG_PLUGIN_DNS_PORT:-1056}"
 
 SRC="${PKG_DIR}/bin/home-dns.xz"
 DST="${RUN_DIR}/home-dns"
@@ -15,8 +17,43 @@ STAMP="${RUN_DIR}/home-dns.stamp"
 
 mkdir -p "${RUN_DIR}" "${DATA_DIR}"
 
+# 1. Prefer RPKG v1.1 requires_pkg runtime binary (zteplus-box).
+if [ -n "${RPKG_DEP_BIN:-}" ] && [ -x "$RPKG_DEP_BIN" ] && "$RPKG_DEP_BIN" --has home-dns >/dev/null 2>&1; then
+  export GOMEMLIMIT="${GOMEMLIMIT:-20MiB}" GOMAXPROCS="${GOMAXPROCS:-1}"
+  exec "$RPKG_DEP_BIN" home-dns \
+    --http "${HTTP_ADDR}" \
+    --dns "${DNS_ADDR}" \
+    --data-dir "${DATA_DIR}" \
+    --lan-ip "${LAN_IP}" \
+    --host-dns-port "${HOST_DNS_PORT}" \
+    --host-upstream-dns "${RPKG_UPSTREAM_DNS:-}"
+fi
+# 2. Prefer compact host binary with built-in pure-stdlib applets.
+if [ -n "${RPKG_BUILTIN_BOX:-}" ] && [ -x "$RPKG_BUILTIN_BOX" ] && "$RPKG_BUILTIN_BOX" --applet --has home-dns >/dev/null 2>&1; then
+  export GOMEMLIMIT="${GOMEMLIMIT:-20MiB}" GOMAXPROCS="${GOMAXPROCS:-1}"
+  exec "$RPKG_BUILTIN_BOX" --applet home-dns \
+    --http "${HTTP_ADDR}" \
+    --dns "${DNS_ADDR}" \
+    --data-dir "${DATA_DIR}" \
+    --lan-ip "${LAN_IP}" \
+    --host-dns-port "${HOST_DNS_PORT}" \
+    --host-upstream-dns "${RPKG_UPSTREAM_DNS:-}"
+fi
+# 3. Prefer host-provided shared multi-call binary.
+if [ -n "${RPKG_SHARED_BOX:-}" ] && [ -x "$RPKG_SHARED_BOX" ] && "$RPKG_SHARED_BOX" --has home-dns >/dev/null 2>&1; then
+  export GOMEMLIMIT="${GOMEMLIMIT:-20MiB}" GOMAXPROCS="${GOMAXPROCS:-1}"
+  exec "$RPKG_SHARED_BOX" home-dns \
+    --http "${HTTP_ADDR}" \
+    --dns "${DNS_ADDR}" \
+    --data-dir "${DATA_DIR}" \
+    --lan-ip "${LAN_IP}" \
+    --host-dns-port "${HOST_DNS_PORT}" \
+    --host-upstream-dns "${RPKG_UPSTREAM_DNS:-}"
+fi
+
+# 4. Standalone fallback: decompress bin/home-dns.xz into tmpfs.
 if [ ! -f "${SRC}" ]; then
-  echo "home-dns: missing compressed binary ${SRC}" >&2
+  echo "home-dns: missing payload ${SRC} (thin-shell package requires zteplus-box runtime or ZTEPlus v2.1+ built-in runtime)" >&2
   exit 1
 fi
 
@@ -61,8 +98,8 @@ if [ -z "$WANT_STAMP" ] || [ ! -x "$DST" ] || [ ! -s "$DST" ] || [ "$CUR_STAMP" 
 fi
 
 exec "${DST}" \
-  --http 127.0.0.1:9118 \
-  --dns 127.0.0.1:1056 \
+  --http "${HTTP_ADDR}" \
+  --dns "${DNS_ADDR}" \
   --data-dir "${DATA_DIR}" \
   --lan-ip "${LAN_IP}" \
   --host-dns-port "${HOST_DNS_PORT}" \

@@ -1,4 +1,4 @@
-package main
+package applet
 
 import (
 	"embed"
@@ -25,6 +25,7 @@ type apiServer struct {
 	dnsListen string
 	startedAt time.Time
 	webFS     fs.FS
+	summary   *summaryReporter
 }
 
 type statusGuardSummary struct {
@@ -63,6 +64,10 @@ type configResponse struct {
 }
 
 func newHTTPHandler(store *configStore, tel *telemetry, dns *dnsServer, dnsListen string) http.Handler {
+	return newHTTPHandlerWithSummary(store, tel, dns, dnsListen, nil)
+}
+
+func newHTTPHandlerWithSummary(store *configStore, tel *telemetry, dns *dnsServer, dnsListen string, summary *summaryReporter) http.Handler {
 	sub, err := fs.Sub(embeddedWebFS, "web")
 	if err != nil {
 		panic(err)
@@ -74,6 +79,7 @@ func newHTTPHandler(store *configStore, tel *telemetry, dns *dnsServer, dnsListe
 		dnsListen: dnsListen,
 		startedAt: time.Now(),
 		webFS:     sub,
+		summary:   summary,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", s.handleStatus)
@@ -217,6 +223,7 @@ func (s *apiServer) handleAddHost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusCreated, entry)
 }
 
@@ -232,6 +239,7 @@ func (s *apiServer) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusOK, entry)
 }
 
@@ -241,6 +249,7 @@ func (s *apiServer) handleDeleteHost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -271,6 +280,7 @@ func (s *apiServer) handleAddForward(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusCreated, rule)
 }
 
@@ -280,6 +290,7 @@ func (s *apiServer) handleDeleteForward(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -294,6 +305,7 @@ func (s *apiServer) handleUpdateGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	_, paused, rem := s.store.snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"guard":             saved,
@@ -315,6 +327,7 @@ func (s *apiServer) handlePauseGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"paused":            paused,
 		"pause_remaining_s": rem,
@@ -334,6 +347,7 @@ func (s *apiServer) handleUpdateUpstreams(w http.ResponseWriter, r *http.Request
 		writeErr(w, err)
 		return
 	}
+	s.summary.trigger()
 	writeJSON(w, http.StatusOK, map[string]any{"upstreams": clean})
 }
 

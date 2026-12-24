@@ -7,16 +7,26 @@ export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOTELEMETRY=off
 PLUGIN_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${ZTEPLUS_ROOT:-$(cd "${PLUGIN_DIR}/../.." && pwd)}"
 GO_ROOT="${REPO_ROOT}/src/zteplus"
-VERIFY_PY="${PLUGIN_DIR}/tools/verify_rpkg.py"
+VERIFY_PY="${REPO_ROOT}/tools/verify_rpkg.py"
 if [[ ! -f "${VERIFY_PY}" ]]; then
-  VERIFY_PY="${REPO_ROOT}/tools/verify_rpkg.py"
+  VERIFY_PY="${PLUGIN_DIR}/tools/verify_rpkg.py"
 fi
-OUT_PKG="${1:-${PWD}/home-dns-1.0.1-arm64.rpkg}"
 SIGN_KEY="${RPKG_KEY:-${RPKG_SIGN_KEY:-}}"
 PUB_KEY="${RPKG_PUB:-${RPKG_PUB_KEY:-}}"
 PYTHON="$(command -v python3)"
+VERSION="$("${PYTHON}" -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "${PLUGIN_DIR}/manifest.json")"
 
-command -v xz >/dev/null 2>&1 || { echo "pack.sh: xz is required" >&2; exit 1; }
+MODE="standalone"
+OUT_ARG=""
+if [[ "${1:-}" == "--shared" ]]; then
+  MODE="shared"
+  OUT_ARG="${2:-}"
+elif [[ "${1:-}" == "--all" ]]; then
+  MODE="all"
+  OUT_ARG="${2:-${PWD}}"
+elif [[ -n "${1:-}" ]]; then
+  OUT_ARG="$1"
+fi
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "${scratch}"' EXIT
@@ -25,42 +35,65 @@ trap 'rm -rf -- "${scratch}"' EXIT
   cd "${GO_ROOT}"
   go build -trimpath -buildvcs=false -o "${scratch}/rpkg" ./cmd/rpkg
 )
-(
-  cd "${PLUGIN_DIR}"
-  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false \
-    -ldflags="-s -w" -o "${scratch}/home-dns" ./cmd/home-dns
-)
 
-xz -9e --lzma2=dict=2MiB --check=crc32 -c "${scratch}/home-dns" > "${scratch}/home-dns.xz"
+pack_and_verify() {
+  local variant="$1"
+  local manifest="$2"
+  local out_pkg="$3"
+  shift 3
+  local pack_args=(
+    pack
+    -manifest "${manifest}"
+    -format tar
+    -asset "bin/run.sh=${PLUGIN_DIR}/bin/run.sh"
+    -asset "scripts/status.sh=${PLUGIN_DIR}/scripts/status.sh"
+    -asset "README.md=${PLUGIN_DIR}/README.md"
+    "$@"
+    -out "${out_pkg}"
+  )
+  if [[ -n "${SIGN_KEY}" ]]; then
+    pack_args+=(-key "${SIGN_KEY}")
+  fi
 
-pack_args=(
-  pack
-  -manifest "${PLUGIN_DIR}/manifest.json"
-  -format tar
-  -asset "bin/run.sh=${PLUGIN_DIR}/bin/run.sh"
-  -asset "bin/home-dns.xz=${scratch}/home-dns.xz"
-  -asset "scripts/status.sh=${PLUGIN_DIR}/scripts/status.sh"
-  -asset "README.md=${PLUGIN_DIR}/README.md"
-  -out "${OUT_PKG}"
-)
-if [[ -n "${SIGN_KEY}" ]]; then
-  pack_args+=(-key "${SIGN_KEY}")
+  "${scratch}/rpkg" "${pack_args[@]}" > "${scratch}/packed-${variant}.json"
+
+  local verify_args=(verify -in "${out_pkg}")
+  local py_args=("${VERIFY_PY}" --in "${out_pkg}")
+  if [[ -n "${PUB_KEY}" ]]; then
+    verify_args+=(-pub "${PUB_KEY}")
+    py_args+=(--pub "${PUB_KEY}")
+  fi
+
+  "${scratch}/rpkg" "${verify_args[@]}" > "${scratch}/verified-${variant}.json"
+  cmp "${scratch}/packed-${variant}.json" "${scratch}/verified-${variant}.json"
+  env -i HOME="${scratch}" PATH='' "${PYTHON}" -I -B -S "${py_args[@]}" > "${scratch}/py-verified-${variant}.json"
+
+  local pkg_bytes
+  pkg_bytes="$(wc -c < "${out_pkg}" | tr -d ' ')"
+  echo "Packed [${variant}] ${out_pkg} (${pkg_bytes} B) — Go & Python verified."
+}
+
+if [[ "${MODE}" == "standalone" || "${MODE}" == "all" ]]; then
+  command -v xz >/dev/null 2>&1 || { echo "pack.sh: xz is required" >&2; exit 1; }
+  (
+    cd "${PLUGIN_DIR}"
+    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false \
+      -ldflags="-s -w -buildid=" -o "${scratch}/home-dns" ./cmd/home-dns
+  )
+  xz -T1 -9e --lzma2=dict=2MiB --check=crc32 -c "${scratch}/home-dns" > "${scratch}/home-dns.xz"
+  out_standalone="${OUT_ARG:-${PWD}/home-dns-${VERSION}-arm64.rpkg}"
+  if [[ "${MODE}" == "all" ]]; then
+    out_standalone="${OUT_ARG}/home-dns-${VERSION}-arm64.rpkg"
+  fi
+  pack_and_verify standalone "${PLUGIN_DIR}/manifest.json" "${out_standalone}" \
+    -asset "bin/home-dns.xz=${scratch}/home-dns.xz"
+  echo "  payload: raw=$(wc -c < "${scratch}/home-dns" | tr -d ' ') B, xz=$(wc -c < "${scratch}/home-dns.xz" | tr -d ' ') B"
 fi
 
-"${scratch}/rpkg" "${pack_args[@]}" > "${scratch}/packed.json"
-
-verify_args=(verify -in "${OUT_PKG}")
-py_args=("${VERIFY_PY}" --in "${OUT_PKG}")
-if [[ -n "${PUB_KEY}" ]]; then
-  verify_args+=(-pub "${PUB_KEY}")
-  py_args+=(--pub "${PUB_KEY}")
+if [[ "${MODE}" == "shared" || "${MODE}" == "all" ]]; then
+  out_shared="${OUT_ARG:-${PWD}/home-dns-${VERSION}-arm64-shared.rpkg}"
+  if [[ "${MODE}" == "all" ]]; then
+    out_shared="${OUT_ARG}/home-dns-${VERSION}-arm64-shared.rpkg"
+  fi
+  pack_and_verify shared "${PLUGIN_DIR}/manifest.shared.json" "${out_shared}"
 fi
-
-"${scratch}/rpkg" "${verify_args[@]}" > "${scratch}/verified.json"
-cmp "${scratch}/packed.json" "${scratch}/verified.json"
-env -i HOME="${scratch}" PATH='' "${PYTHON}" -I -B -S "${py_args[@]}" > "${scratch}/py-verified.json"
-
-pkg_bytes="$(wc -c < "${OUT_PKG}" | tr -d ' ')"
-xz_bytes="$(wc -c < "${scratch}/home-dns.xz" | tr -d ' ')"
-raw_bytes="$(wc -c < "${scratch}/home-dns" | tr -d ' ')"
-echo "Packed ${OUT_PKG} (${pkg_bytes} B; raw=${raw_bytes} B, xz=${xz_bytes} B) — Go & Python verified."
