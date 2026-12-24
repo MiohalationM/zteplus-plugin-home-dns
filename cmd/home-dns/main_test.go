@@ -649,3 +649,116 @@ func TestSerializedConfigFlashFloor(t *testing.T) {
 		}
 	}
 }
+
+func TestParseHostUpstreamDNSLoopGuards(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"", ""},
+		{"127.0.0.1:41234", "127.0.0.1:41234"},
+		{"[::1]:41234", "[::1]:41234"},
+		{"127.0.0.1:1056", ""}, // self DNS port must be rejected
+		{"127.0.0.1:1054", ""}, // host capture DNS port must be rejected
+		{"127.0.0.1:0", ""},
+		{"192.168.5.1:5353", ""}, // non-loopback rejected
+		{"223.5.5.5:53", ""},     // public IP rejected
+		{"not-an-addr", ""},
+	}
+	for _, tc := range cases {
+		if got := parseHostUpstreamDNS(tc.raw, 1056, 1054); got != tc.want {
+			t.Fatalf("parseHostUpstreamDNS(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestHostUpstreamDNSBridgePriorityAndAPI(t *testing.T) {
+	var hostHits, fallbackHits atomic.Int32
+	hostAddr, stopHost := startMockDNS(t, func(req []byte, _ bool) []byte {
+		hostHits.Add(1)
+		return makeStaticAReply(t, req, [4]byte{203, 0, 113, 10})
+	})
+	defer stopHost()
+
+	fallbackAddr, stopFallback := startMockDNS(t, func(req []byte, _ bool) []byte {
+		fallbackHits.Add(1)
+		return makeStaticAReply(t, req, [4]byte{203, 0, 113, 20})
+	})
+	defer stopFallback()
+
+	store, err := newConfigStore(t.TempDir(), storeOptions{
+		lanIP:           "192.168.5.1",
+		hostDNSPort:     1054,
+		hostUpstreamDNS: hostAddr,
+		selfDNSPort:     1056,
+		selfDNSAddr:     "127.0.0.1:1056",
+		freeSpaceFn:     func(string) (uint64, error) { return flashFloorBytes + 1<<20, nil },
+	})
+	if err != nil {
+		t.Fatalf("newConfigStore: %v", err)
+	}
+	// User-entered loopback upstreams must still be rejected even when host bridge is active.
+	if _, err := store.updateUpstreams([]string{"127.0.0.1:5353"}); err == nil {
+		t.Fatal("expected manual loopback upstream to be rejected")
+	}
+	// Allow local mock fallback only inside store test config.
+	store.allowLoopbackUpstreams = true
+	if _, err := store.updateUpstreams([]string{fallbackAddr}); err != nil {
+		t.Fatalf("updateUpstreams fallback: %v", err)
+	}
+	store.allowLoopbackUpstreams = false
+
+	dec := store.evaluate("example.org")
+	if dec.kind != matchUpstream || len(dec.upstreams) != 2 || dec.upstreams[0] != hostAddr || dec.upstreams[1] != fallbackAddr {
+		t.Fatalf("unexpected upstreams order: %+v", dec.upstreams)
+	}
+
+	udpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcpLn, err := net.Listen("tcp", udpConn.LocalAddr().String())
+	if err != nil {
+		_ = udpConn.Close()
+		t.Fatal(err)
+	}
+	tel := newTelemetry(nil)
+	dnsSrv := newDNSServer(store, tel, udpConn, tcpLn)
+	dnsSrv.Start()
+	defer dnsSrv.Stop()
+
+	res, err := dnsSrv.testQuery(t.Context(), "example.org", "A")
+	if err != nil {
+		t.Fatalf("testQuery: %v", err)
+	}
+	if len(res.Answers) != 1 || res.Answers[0] != "203.0.113.10" {
+		t.Fatalf("answers = %v, want [203.0.113.10] via host bridge", res.Answers)
+	}
+	if hostHits.Load() != 1 || fallbackHits.Load() != 0 {
+		t.Fatalf("hits host=%d fallback=%d, want 1/0", hostHits.Load(), fallbackHits.Load())
+	}
+
+	h := newHTTPHandler(store, tel, dnsSrv, udpConn.LocalAddr().String())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/status -> %d", rec.Code)
+	}
+	var st statusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if st.HostUpstreamDNS != hostAddr {
+		t.Fatalf("status.HostUpstreamDNS = %q, want %q", st.HostUpstreamDNS, hostAddr)
+	}
+
+	recCfg := httptest.NewRecorder()
+	h.ServeHTTP(recCfg, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+	var cfgRes configResponse
+	if err := json.Unmarshal(recCfg.Body.Bytes(), &cfgRes); err != nil {
+		t.Fatalf("decode config: %v", err)
+	}
+	if cfgRes.HostUpstreamDNS != hostAddr {
+		t.Fatalf("config.HostUpstreamDNS = %q, want %q", cfgRes.HostUpstreamDNS, hostAddr)
+	}
+}

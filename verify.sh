@@ -5,8 +5,12 @@ umask 077
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOTELEMETRY=off
 
 PLUGIN_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "${PLUGIN_DIR}/../.." && pwd)"
+REPO_ROOT="${ZTEPLUS_ROOT:-$(cd "${PLUGIN_DIR}/../.." && pwd)}"
 GO_ROOT="${REPO_ROOT}/src/zteplus"
+VERIFY_PY="${PLUGIN_DIR}/tools/verify_rpkg.py"
+if [[ ! -f "${VERIFY_PY}" ]]; then
+  VERIFY_PY="${REPO_ROOT}/tools/verify_rpkg.py"
+fi
 PYTHON="$(command -v python3)"
 
 scratch="$(mktemp -d)"
@@ -50,7 +54,7 @@ echo "Reproducible .rpkg check passed."
 echo "[4/4] Cross-checking Go and Python verifiers..."
 "${scratch}/rpkg" verify -in "${scratch}/build-1.rpkg" -pub "${scratch}/test.pub" > "${scratch}/go-verify.json"
 env -i HOME="${scratch}" PATH='' "${PYTHON}" -I -B -S \
-  "${REPO_ROOT}/tools/verify_rpkg.py" --pub "${scratch}/test.pub" --in "${scratch}/build-1.rpkg" \
+  "${VERIFY_PY}" --pub "${scratch}/test.pub" --in "${scratch}/build-1.rpkg" \
   > "${scratch}/py-verify.json"
 
 "${PYTHON}" -I -B -S - "${scratch}" <<'PY'

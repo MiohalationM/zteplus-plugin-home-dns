@@ -6,6 +6,7 @@ import argparse
 import gzip
 import hashlib
 import io
+import ipaddress
 import json
 import lzma
 import os
@@ -27,6 +28,8 @@ MAX_PACKAGE = 32 << 20
 MAX_EXPANDED = 64 << 20
 MAX_MANIFEST = 64 << 10
 MAX_SCHEMA = 128 << 10
+MAX_ICON = 64 << 10
+ICON_EXTS = (".png", ".webp", ".jpg", ".jpeg", ".svg")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
 VERSION_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,63}$")
 LAN_PORT_RE = re.compile(r"^([1-9][0-9]{0,4})/(tcp|udp)$")
@@ -135,6 +138,11 @@ def _validate_manifest(manifest: dict) -> dict:
             raise ValueError("page plugin requires web_ui.static_dir")
     else:
         entry = _safe_rel(entry)
+    icon = str(manifest.get("icon") or "").strip()
+    if icon:
+        icon = _safe_rel(icon)
+        if not icon.lower().endswith(ICON_EXTS):
+            raise ValueError("unsupported icon extension")
     mem = manifest.get("memory_mb", 0)
     if not isinstance(mem, int) or isinstance(mem, bool) or not 0 <= mem <= 512:
         raise ValueError("invalid memory_mb")
@@ -154,6 +162,24 @@ def _validate_manifest(manifest: dict) -> dict:
             port = net.get(key, 0)
             if port and (not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535):
                 raise ValueError(f"invalid {key}")
+        cidrs = net.get("redirect_cidrs")
+        if cidrs is not None:
+            if not isinstance(cidrs, list):
+                raise ValueError("invalid redirect_cidrs")
+            if len(cidrs) > 0:
+                if not net.get("redirect_tcp_port") and not net.get("redirect_udp_port"):
+                    raise ValueError("redirect_cidrs requires redirect_tcp_port or redirect_udp_port")
+                if len(cidrs) > 16:
+                    raise ValueError("redirect_cidrs exceeds 16 entries")
+                for raw in cidrs:
+                    if not isinstance(raw, str):
+                        raise ValueError("invalid redirect_cidrs entry")
+                    try:
+                        prefix = ipaddress.ip_network(raw.strip(), strict=False)
+                    except ValueError as exc:
+                        raise ValueError(f"invalid redirect_cidrs entry {raw!r}") from exc
+                    if prefix.prefixlen == 0:
+                        raise ValueError(f"invalid redirect_cidrs entry {raw!r}")
         for spec in net.get("lan_ports") or []:
             m = LAN_PORT_RE.fullmatch(str(spec).strip().lower())
             if not m or not 1 <= int(m.group(1)) <= 65535:
@@ -172,6 +198,7 @@ def _validate_manifest(manifest: dict) -> dict:
         "arch": arch,
         "kind": kind,
         "entry": entry,
+        "icon": icon,
         "publisher": str(manifest.get("publisher") or ""),
         "privileged": bool(manifest.get("privileged", False)),
     }
@@ -236,6 +263,27 @@ def verify_package(data: bytes, public: bytes | None = None) -> dict:
             _check_entry_elf(raw_entry, info["arch"])
         else:
             raise ValueError("missing declared entry")
+
+    icon = info["icon"]
+    if icon:
+        if icon not in files:
+            raise ValueError("missing declared icon")
+        raw_icon = files[icon]
+        if not 0 < len(raw_icon) <= MAX_ICON:
+            raise ValueError("icon size out of range")
+        low = icon.lower()
+        if low.endswith(".png") and not raw_icon.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("invalid png icon")
+        if low.endswith(".webp") and not (len(raw_icon) >= 12 and raw_icon[:4] == b"RIFF" and raw_icon[8:12] == b"WEBP"):
+            raise ValueError("invalid webp icon")
+        if (low.endswith(".jpg") or low.endswith(".jpeg")) and not raw_icon.startswith(b"\xff\xd8\xff"):
+            raise ValueError("invalid jpeg icon")
+        if low.endswith(".svg"):
+            if b"\x00" in raw_icon:
+                raise ValueError("invalid svg icon")
+            text = raw_icon.decode("utf-8").lstrip("\ufeff").strip().lower()
+            if (not text.startswith("<svg") and not text.startswith("<?xml")) or "<svg" not in text:
+                raise ValueError("invalid svg icon")
 
     sig_raw = files.get("signature.sig")
     if sig_raw is not None:

@@ -65,4 +65,5 @@ exec "${DST}" \
   --dns 127.0.0.1:1056 \
   --data-dir "${DATA_DIR}" \
   --lan-ip "${LAN_IP}" \
-  --host-dns-port "${HOST_DNS_PORT}"
+  --host-dns-port "${HOST_DNS_PORT}" \
+  --host-upstream-dns "${RPKG_UPSTREAM_DNS:-}"

@@ -154,24 +154,26 @@ type evalDecision struct {
 }
 
 type storeOptions struct {
-	lanIP       string
-	hostDNSPort int
-	selfDNSPort int
-	selfDNSAddr string
-	freeSpaceFn func(dir string) (uint64, error)
-	nowFn       func() time.Time
+	lanIP           string
+	hostDNSPort     int
+	hostUpstreamDNS string
+	selfDNSPort     int
+	selfDNSAddr     string
+	freeSpaceFn     func(dir string) (uint64, error)
+	nowFn           func() time.Time
 }
 
 type configStore struct {
-	dataDir     string
-	lanIP       netip.Addr
-	lanIPStr    string
-	hostDNSPort int
-	selfDNSPort int
-	selfDNSIP   netip.Addr
-	freeSpaceFn func(dir string) (uint64, error)
-	nowFn       func() time.Time
-	saveSeq     atomic.Uint64
+	dataDir         string
+	lanIP           netip.Addr
+	lanIPStr        string
+	hostDNSPort     int
+	hostUpstreamDNS string
+	selfDNSPort     int
+	selfDNSIP       netip.Addr
+	freeSpaceFn     func(dir string) (uint64, error)
+	nowFn           func() time.Time
+	saveSeq         atomic.Uint64
 
 	mu                     sync.RWMutex
 	cfg                    Config
@@ -262,6 +264,23 @@ func cloneConfig(c Config) Config {
 	return out
 }
 
+func parseHostUpstreamDNS(raw string, selfDNSPort, hostDNSPort int) string {
+	val := strings.TrimSpace(raw)
+	if val == "" {
+		return ""
+	}
+	ap, err := netip.ParseAddrPort(val)
+	if err != nil {
+		return ""
+	}
+	addr := ap.Addr().Unmap()
+	port := int(ap.Port())
+	if !addr.IsLoopback() || port <= 0 || port == selfDNSPort || port == hostDNSPort {
+		return ""
+	}
+	return net.JoinHostPort(addr.String(), strconv.Itoa(port))
+}
+
 func newConfigStore(dataDir string, opts storeOptions) (*configStore, error) {
 	lanStr := strings.TrimSpace(opts.lanIP)
 	lanAddr, err := netip.ParseAddr(lanStr)
@@ -295,15 +314,16 @@ func newConfigStore(dataDir string, opts storeOptions) (*configStore, error) {
 	}
 
 	s := &configStore{
-		dataDir:     dataDir,
-		lanIP:       lanAddr,
-		lanIPStr:    lanStr,
-		hostDNSPort: hostPort,
-		selfDNSPort: selfPort,
-		selfDNSIP:   selfIP,
-		freeSpaceFn: freeFn,
-		nowFn:       nowFn,
-		cfg:         defaultConfig(lanStr),
+		dataDir:         dataDir,
+		lanIP:           lanAddr,
+		lanIPStr:        lanStr,
+		hostDNSPort:     hostPort,
+		hostUpstreamDNS: parseHostUpstreamDNS(opts.hostUpstreamDNS, selfPort, hostPort),
+		selfDNSPort:     selfPort,
+		selfDNSIP:       selfIP,
+		freeSpaceFn:     freeFn,
+		nowFn:           nowFn,
+		cfg:             defaultConfig(lanStr),
 	}
 
 	if dataDir != "" {
@@ -420,10 +440,24 @@ func (s *configStore) snapshot() (Config, bool, int64) {
 	return cloneConfig(s.cfg), paused, rem
 }
 
+func (s *configStore) effectiveUpstreamsLocked() []string {
+	if s.hostUpstreamDNS == "" {
+		return slices.Clone(s.cfg.Upstreams)
+	}
+	out := make([]string, 0, len(s.cfg.Upstreams)+1)
+	out = append(out, s.hostUpstreamDNS)
+	for _, u := range s.cfg.Upstreams {
+		if u != s.hostUpstreamDNS {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 func (s *configStore) upstreamsSnapshot() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return slices.Clone(s.cfg.Upstreams)
+	return s.effectiveUpstreamsLocked()
 }
 
 func (s *configStore) pauseStateLocked() (bool, int64) {
@@ -539,10 +573,10 @@ func (s *configStore) evaluate(domain string) evalDecision {
 		return evalDecision{kind: matchForward, forward: bestFwd, allowReason: allowReason}
 	}
 
-	// 4. Default Upstreams.
+	// 4. Default Upstreams (prefer host loopback bridge when provided by ZTEPlus v2.0.1+).
 	return evalDecision{
 		kind:        matchUpstream,
-		upstreams:   slices.Clone(s.cfg.Upstreams),
+		upstreams:   s.effectiveUpstreamsLocked(),
 		allowReason: allowReason,
 	}
 }

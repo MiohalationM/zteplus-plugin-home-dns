@@ -40,6 +40,7 @@ type statusResponse struct {
 	DNSListen        string             `json:"dns_listen"`
 	LANIP            string             `json:"lan_ip"`
 	HostDNSPort      int                `json:"host_dns_port"`
+	HostUpstreamDNS  string             `json:"host_upstream_dns,omitempty"`
 	UptimeS          int64              `json:"uptime_s"`
 	HostCount        int                `json:"host_count"`
 	EnabledHostCount int                `json:"enabled_host_count"`
@@ -55,6 +56,7 @@ type configResponse struct {
 	Presets         []presetMeta `json:"presets"`
 	LANIP           string       `json:"lan_ip"`
 	HostDNSPort     int          `json:"host_dns_port"`
+	HostUpstreamDNS string       `json:"host_upstream_dns,omitempty"`
 	DNSListen       string       `json:"dns_listen"`
 	GuardPaused     bool         `json:"guard_paused"`
 	PauseRemainingS int64        `json:"pause_remaining_s"`
@@ -148,6 +150,7 @@ func (s *apiServer) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		DNSListen:        s.dnsListen,
 		LANIP:            s.store.lanIPStr,
 		HostDNSPort:      s.store.hostDNSPort,
+		HostUpstreamDNS:  s.store.hostUpstreamDNS,
 		UptimeS:          int64(time.Since(s.startedAt).Seconds()),
 		HostCount:        len(cfg.Hosts),
 		EnabledHostCount: enabledHosts,
@@ -172,6 +175,7 @@ func (s *apiServer) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 		Presets:         presetMetaList(),
 		LANIP:           s.store.lanIPStr,
 		HostDNSPort:     s.store.hostDNSPort,
+		HostUpstreamDNS: s.store.hostUpstreamDNS,
 		DNSListen:       s.dnsListen,
 		GuardPaused:     paused,
 		PauseRemainingS: rem,

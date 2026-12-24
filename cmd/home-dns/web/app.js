@@ -6,6 +6,7 @@
     config: null,
     presets: [],
     status: null,
+    hostUpstreamDNS: '',
     guardPaused: false,
     pauseRemainingS: 0,
     pauseTimer: null
@@ -258,7 +259,12 @@
     var upstreams = (state.config && state.config.upstreams) || [];
 
     el('upstream-count-badge').textContent = forwards.length + ' 条转发';
-    el('upstream-summary').textContent = '默认上游：' + upstreams.join('、');
+    if (state.hostUpstreamDNS) {
+      el('upstream-summary').textContent =
+        '优先复用宿主加密上游（' + state.hostUpstreamDNS + '）· 备用上游：' + upstreams.join('、');
+    } else {
+      el('upstream-summary').textContent = '默认上游：' + upstreams.join('、');
+    }
     el('upstreams-text').value = upstreams.join('\n');
 
     var wrap = el('forwards-list');
@@ -368,6 +374,7 @@
       var stRes = pair[1];
       state.config = cfgRes.config;
       state.presets = cfgRes.presets || [];
+      state.hostUpstreamDNS = cfgRes.host_upstream_dns || stRes.host_upstream_dns || '';
       state.guardPaused = Boolean(cfgRes.guard_paused);
       state.pauseRemainingS = cfgRes.pause_remaining_s || 0;
       renderHosts();

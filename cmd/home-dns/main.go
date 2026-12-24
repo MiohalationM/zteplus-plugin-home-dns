@@ -24,6 +24,7 @@ func main() {
 	dataDir := flag.String("data-dir", ".", "持久化配置目录")
 	lanIP := flag.String("lan-ip", "192.168.5.1", "路由器局域网 IP")
 	hostDNSPort := flag.Int("host-dns-port", 1054, "宿主 DNS 端口（用于循环防护校验）")
+	hostUpstreamDNS := flag.String("host-upstream-dns", os.Getenv("RPKG_UPSTREAM_DNS"), "宿主注入的无环路回环上游 DNS（如 127.0.0.1:xxxxx）")
 	statusOnly := flag.Bool("status", false, "输出运行状态摘要并退出")
 	flag.Parse()
 
@@ -43,10 +44,11 @@ func main() {
 	}
 
 	store, err := newConfigStore(*dataDir, storeOptions{
-		lanIP:       *lanIP,
-		hostDNSPort: *hostDNSPort,
-		selfDNSPort: selfPort,
-		selfDNSAddr: *dnsAddr,
+		lanIP:           *lanIP,
+		hostDNSPort:     *hostDNSPort,
+		hostUpstreamDNS: *hostUpstreamDNS,
+		selfDNSPort:     selfPort,
+		selfDNSAddr:     *dnsAddr,
 	})
 	if err != nil {
 		log.Fatalf("home-dns: init config: %v", err)
@@ -80,7 +82,11 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	log.Printf("home-dns: listening dns=%s http=%s lan_ip=%s", *dnsAddr, *httpAddr, store.lanIPStr)
+	if store.hostUpstreamDNS != "" {
+		log.Printf("home-dns: listening dns=%s http=%s lan_ip=%s host_upstream_dns=%s", *dnsAddr, *httpAddr, store.lanIPStr, store.hostUpstreamDNS)
+	} else {
+		log.Printf("home-dns: listening dns=%s http=%s lan_ip=%s", *dnsAddr, *httpAddr, store.lanIPStr)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -125,6 +131,9 @@ func printStatus(httpAddr string, out io.Writer) error {
 	fmt.Fprintf(out, "内网域名 DNS 运行中 | 监听 %s | 本地域名 %d 条 · 条件转发 %d 条 | 累计解析 %d 次（本地命中 %d / 已拦截 %d）\n",
 		st.DNSListen, st.HostCount, st.ForwardCount,
 		st.Metrics.TotalQueries, st.Metrics.LocalHits, st.Metrics.BlockedHits)
+	if st.HostUpstreamDNS != "" {
+		fmt.Fprintf(out, "宿主加密上游：%s（自动复用 ZTEPlus 优选上游与缓存，不可用时回退备用上游）\n", st.HostUpstreamDNS)
+	}
 	switch {
 	case st.Guard.Enabled && st.Guard.Paused:
 		mins := (st.Guard.PauseRemainingS + 59) / 60

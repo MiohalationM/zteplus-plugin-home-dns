@@ -5,9 +5,13 @@ umask 077
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOTELEMETRY=off
 
 PLUGIN_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "${PLUGIN_DIR}/../.." && pwd)"
+REPO_ROOT="${ZTEPLUS_ROOT:-$(cd "${PLUGIN_DIR}/../.." && pwd)}"
 GO_ROOT="${REPO_ROOT}/src/zteplus"
-OUT_PKG="${1:-${PWD}/home-dns-1.0.0-arm64.rpkg}"
+VERIFY_PY="${PLUGIN_DIR}/tools/verify_rpkg.py"
+if [[ ! -f "${VERIFY_PY}" ]]; then
+  VERIFY_PY="${REPO_ROOT}/tools/verify_rpkg.py"
+fi
+OUT_PKG="${1:-${PWD}/home-dns-1.0.1-arm64.rpkg}"
 SIGN_KEY="${RPKG_KEY:-${RPKG_SIGN_KEY:-}}"
 PUB_KEY="${RPKG_PUB:-${RPKG_PUB_KEY:-}}"
 PYTHON="$(command -v python3)"
@@ -46,7 +50,7 @@ fi
 "${scratch}/rpkg" "${pack_args[@]}" > "${scratch}/packed.json"
 
 verify_args=(verify -in "${OUT_PKG}")
-py_args=("${REPO_ROOT}/tools/verify_rpkg.py" --in "${OUT_PKG}")
+py_args=("${VERIFY_PY}" --in "${OUT_PKG}")
 if [[ -n "${PUB_KEY}" ]]; then
   verify_args+=(-pub "${PUB_KEY}")
   py_args+=(--pub "${PUB_KEY}")
