@@ -17,17 +17,29 @@ import (
 	"time"
 )
 
+func listenLoopbackUDPTCP(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	var lastErr error
+	for i := 0; i < 16; i++ {
+		udpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		tcpLn, err := net.Listen("tcp", udpConn.LocalAddr().String())
+		if err == nil {
+			return udpConn, tcpLn
+		}
+		_ = udpConn.Close()
+		lastErr = err
+	}
+	t.Fatalf("listen udp+tcp loopback pair: %v", lastErr)
+	return nil, nil
+}
+
 func startMockDNS(t *testing.T, handler func(req []byte, viaTCP bool) []byte) (addr string, closeFn func()) {
 	t.Helper()
-	udpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("mock udp listen: %v", err)
-	}
-	tcpLn, err := net.Listen("tcp", udpConn.LocalAddr().String())
-	if err != nil {
-		_ = udpConn.Close()
-		t.Fatalf("mock tcp listen: %v", err)
-	}
+	udpConn, tcpLn := listenLoopbackUDPTCP(t)
 	var closed atomic.Bool
 	go func() {
 		buf := make([]byte, 4096)
@@ -184,15 +196,7 @@ func newTestStack(t *testing.T, freeBytes uint64) (*configStore, *telemetry, *dn
 	if err != nil {
 		t.Fatalf("newConfigStore: %v", err)
 	}
-	udpConn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen udp: %v", err)
-	}
-	tcpLn, err := net.Listen("tcp", udpConn.LocalAddr().String())
-	if err != nil {
-		_ = udpConn.Close()
-		t.Fatalf("listen tcp: %v", err)
-	}
+	udpConn, tcpLn := listenLoopbackUDPTCP(t)
 	tel := newTelemetry(func() time.Time { return now })
 	dnsSrv := newDNSServer(store, tel, udpConn, tcpLn)
 	dnsSrv.Start()
